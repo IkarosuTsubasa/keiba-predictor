@@ -6,6 +6,8 @@ from pathlib import Path
 
 import requests
 
+from pipeline.netkeiba_access import NetkeibaAccessBlocked, guarded_get
+
 from keiba_llm_agent.fetchers.netkeiba_horse_fetcher import (
     DB_NETKEIBA_ENCODING,
     DEFAULT_HEADERS,
@@ -45,7 +47,7 @@ def fetch_pedigree_html(
         url = get_pedigree_url(horse_id)
 
     try:
-        response = requests.get(url, headers=DEFAULT_HEADERS, timeout=10)
+        response = guarded_get(requests.get, url, headers=DEFAULT_HEADERS, timeout=10)
         response.raise_for_status()
     except requests.RequestException as exc:
         raise RuntimeError(f"failed to fetch pedigree page: horse_id={horse_id}") from exc
@@ -229,6 +231,8 @@ def build_pedigree_analyses_for_race(horses: list[HorseEntry], race_info: RaceIn
         elif horse.horse_id.isdigit():
             try:
                 html = fetch_horse_html(horse.horse_id)
+            except NetkeibaAccessBlocked:
+                raise
             except Exception as exc:
                 warnings.warn(
                     f"failed to fetch horse pedigree page: horse_id={horse.horse_id}: {exc}",
@@ -239,6 +243,8 @@ def build_pedigree_analyses_for_race(horses: list[HorseEntry], race_info: RaceIn
             try:
                 pedigree_html = fetch_pedigree_html(horse.horse_id, horse_html=html)
                 pedigree = parse_pedigree_info(pedigree_html, horse.horse_id, horse.horse_name)
+            except NetkeibaAccessBlocked:
+                raise
             except Exception as exc:
                 warnings.warn(
                     f"failed to fetch or parse pedigree page: horse_id={horse.horse_id}: {exc}",

@@ -7,6 +7,8 @@ from pathlib import Path
 
 import requests
 
+from pipeline.netkeiba_access import NetkeibaAccessBlocked, guarded_get
+
 from keiba_llm_agent.parsers.netkeiba_horse_parser import (
     has_recent_runs_table,
     parse_horse_recent_runs,
@@ -74,10 +76,10 @@ def fetch_horse_html(horse_id: str, force_refresh: bool = False) -> str:
 
     url = get_horse_result_url(horse_id)
     try:
-        response = requests.get(url, headers=DEFAULT_HEADERS, timeout=10)
+        response = guarded_get(requests.get, url, headers=DEFAULT_HEADERS, timeout=10)
         response.raise_for_status()
     except requests.RequestException as exc:
-        raise RuntimeError(f"failed to fetch netkeiba horse page: {horse_id}") from exc
+        raise RuntimeError(f"failed to fetch netkeiba horse page: {horse_id}: {type(exc).__name__}: {exc}") from exc
 
     html, has_results = _decode_horse_result_page(response)
     if has_results:
@@ -181,6 +183,8 @@ def enrich_race_data_with_recent_runs(
                     f"no recent runs parsed: horse_id={horse.horse_id}",
                     stacklevel=2,
                 )
+        except NetkeibaAccessBlocked:
+            raise
         except Exception as exc:
             warnings.warn(
                 f"failed to enrich horse recent runs: horse_id={horse.horse_id}: {exc}",

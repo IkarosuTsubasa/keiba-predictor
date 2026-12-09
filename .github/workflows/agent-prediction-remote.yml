@@ -43,6 +43,16 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Restore horse histories for this race
+        id: horse_cache
+        uses: actions/cache/restore@v4
+        continue-on-error: true
+        with:
+          path: keiba_llm_agent/data/horse_html_cache
+          key: horse-history-v1-${{ inputs.race_id }}-lookup
+          restore-keys: |
+            horse-history-v1-${{ inputs.race_id }}-
+
       - name: Setup Python
         uses: actions/setup-python@v5
         with:
@@ -70,7 +80,7 @@ jobs:
           timeout --signal=TERM --kill-after=30s "${AGENT_PREDICTION_TIMEOUT_MINUTES}m" \
             python keiba_llm_agent/main.py predict-race \
             --url "${{ inputs.race_url }}" \
-            --force-refresh \
+            --refresh-race-card \
             --skip-report \
             --skip-social \
             --llm-provider gemini \
@@ -117,6 +127,12 @@ jobs:
               "prediction_stage": prediction_stage,
           }
 
+          # Preserve the deadline measured on the runner even if delivery is delayed.
+          from pipeline.netkeiba_access import pause_file
+          retry_marker = pause_file().with_name("netkeiba_retry_after")
+          if exit_code and retry_marker.is_file() and not pause_file().exists():
+              summary["netkeiba_retry_after_until"] = retry_marker.stat().st_mtime
+
           if exit_code == 0 and prediction_path.exists():
               result = {
                   "filename": prediction_path.name,
@@ -137,6 +153,13 @@ jobs:
                   error_message = f"agent prediction timed out after {timeout_minutes} minutes"
               else:
                   error_message = f"agent prediction failed with exit_code={exit_code}"
+                  blocked = re.search(r"(?m)^\S*NetkeibaAccessBlocked: (netkeiba_access_blocked[^\r\n]*)", log_excerpt)
+                  if blocked:
+                      error_message = blocked.group(1)
+                  elif "RuntimeError: no_valid_recent_runs:" in log_excerpt:
+                      detail = next((line.split("UserWarning: ", 1)[1] for line in log_excerpt.splitlines()
+                                     if "UserWarning: failed to enrich horse recent runs:" in line), "")
+                      error_message += " no_valid_recent_runs" + (f" ({detail[:500]})" if detail else "")
               if not prediction_path.exists():
                   error_message += f" prediction_missing={prediction_path}"
               payload = {
@@ -193,6 +216,16 @@ jobs:
           else:
               raise RuntimeError(f"callback failed after {len(delays)} attempts: {last_error}")
           PY
+
+      - name: Save updated horse histories for this race
+        if: >-
+          ${{ !cancelled() && hashFiles('keiba_llm_agent/data/horse_html_cache/*.html') != '' &&
+              steps.horse_cache.outputs.cache-matched-key != format('horse-history-v1-{0}-{1}', inputs.race_id, hashFiles('keiba_llm_agent/data/horse_html_cache/*.html')) }}
+        uses: actions/cache/save@v4
+        continue-on-error: true
+        with:
+          path: keiba_llm_agent/data/horse_html_cache
+          key: horse-history-v1-${{ inputs.race_id }}-${{ hashFiles('keiba_llm_agent/data/horse_html_cache/*.html') }}
 
       - name: Upload diagnostics
         if: always()

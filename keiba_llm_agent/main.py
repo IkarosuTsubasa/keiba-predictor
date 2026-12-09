@@ -802,9 +802,10 @@ def run_predict_race(
     race_level_weight: float | None = None,
     pace_weight: float | None = None,
     borderline_recovery_enabled: bool | None = None,
+    refresh_race_card: bool = False,
 ) -> dict[str, object]:
     with _prediction_stage("fetch_race_card"):
-        race_data = fetch_and_parse_netkeiba_race(url, force_refresh=force_refresh)
+        race_data = fetch_and_parse_netkeiba_race(url, force_refresh=force_refresh or refresh_race_card)
     resolved_scoring_profile = _resolve_scoring_profile_for_race(race_data, scoring_profile)
     warning_messages: list[str] = []
     if race_data.horses:
@@ -1706,6 +1707,8 @@ def build_parser() -> argparse.ArgumentParser:
 
     predict_race_parser = subparsers.add_parser("predict-race", help="一键执行赛前 pipeline")
     predict_race_parser.add_argument("--url", required=True, help="netkeiba 出马表 URL")
+    predict_race_parser.add_argument("--refresh-race-card", action="store_true",
+                                     help="刷新出马表，复用已缓存的马匹履历")
     predict_race_parser.add_argument(
         "--force-refresh",
         action="store_true",
@@ -2279,6 +2282,7 @@ def main(argv: list[str] | None = None) -> int:
         result = run_predict_race(
             args.url,
             force_refresh=args.force_refresh,
+            refresh_race_card=args.refresh_race_card,
             recent_run_limit=args.recent_run_limit,
             skip_report=_resolve_skip_report(
                 skip_report=args.skip_report,

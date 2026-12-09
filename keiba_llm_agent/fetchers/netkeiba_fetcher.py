@@ -7,6 +7,8 @@ from pathlib import Path
 
 import requests
 
+from pipeline.netkeiba_access import NetkeibaAccessBlocked, guarded_get
+
 from keiba_llm_agent.parsers.netkeiba_race_parser import parse_netkeiba_shutuba_html
 from keiba_llm_agent.parsers.netkeiba_url_parser import extract_race_id
 from keiba_llm_agent.schemas.race_data import RaceData
@@ -41,7 +43,7 @@ def fetch_netkeiba_html(url: str, force_refresh: bool = False) -> tuple[str, str
         return race_id, cache_path.read_text(encoding="utf-8")
 
     try:
-        response = requests.get(url, headers=DEFAULT_HEADERS, timeout=10)
+        response = guarded_get(requests.get, url, headers=DEFAULT_HEADERS, timeout=10)
         response.raise_for_status()
     except requests.RequestException as exc:
         raise RuntimeError(f"failed to fetch netkeiba URL: {url}") from exc
@@ -99,7 +101,8 @@ def fetch_netkeiba_current_odds(race_id: str) -> dict[int, tuple[float | None, i
     headers = dict(DEFAULT_HEADERS)
     headers["Referer"] = f"https://race.netkeiba.com/race/shutuba.html?race_id={race_id}"
     try:
-        response = requests.get(
+        response = guarded_get(
+            requests.get,
             "https://race.netkeiba.com/api/api_get_jra_odds.html",
             headers=headers,
             params=params,
@@ -137,6 +140,8 @@ def fetch_and_parse_netkeiba_race(url: str, force_refresh: bool = False) -> Race
     ):
         try:
             race_data = enrich_race_data_with_current_odds(race_data)
+        except NetkeibaAccessBlocked:
+            raise
         except RuntimeError:
             pass
     return race_data

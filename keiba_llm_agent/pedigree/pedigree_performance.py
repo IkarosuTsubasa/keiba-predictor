@@ -4,6 +4,7 @@ import re
 from collections import Counter
 
 from keiba_llm_agent.fetchers.netkeiba_horse_fetcher import fetch_horse_html
+from pipeline.netkeiba_access import NetkeibaAccessBlocked
 from keiba_llm_agent.parsers.netkeiba_horse_parser import parse_horse_recent_runs
 from keiba_llm_agent.schemas.pedigree import (
     PedigreeInfo,
@@ -301,6 +302,8 @@ def fetch_performance_profile(
     try:
         html = fetch_horse_html(horse_id)
         runs = parse_horse_recent_runs(html, limit=None)
+    except NetkeibaAccessBlocked:
+        raise
     except Exception:
         return None
     return build_performance_profile(
